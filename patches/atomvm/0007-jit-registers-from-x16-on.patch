@@ -1,6 +1,21 @@
 --- a/libs/jit/src/jit.erl
 +++ b/libs/jit/src/jit.erl
-@@ -2204,10 +2204,10 @@ first_pass(<<?OP_SWAP, Rest0/binary>>, MMod, MSt0, State) ->
+@@ -2142,7 +2142,13 @@ first_pass(<<?OP_BS_GET_TAIL, Rest0/binary>>, MMod, MSt0, State0) ->
+     {MSt2, Dest, Rest2} = decode_dest(Rest1, MMod, MSt1),
+     {Live, Rest3} = decode_literal(Rest2),
+     ?TRACE("OP_BS_GET_TAIL ~p, ~p, ~p\n", [Src, Dest, Live]),
+-    {MSt3, MatchStateRegPtr} = verify_is_match_state_and_get_ptr(MMod, MSt2, Src),
++    % Src is used again below: its slot's address has to stay
++    {MSt2a, SrcTerm} =
++        case Src of
++            {ptr, _} -> MMod:copy_to_native_register(MSt2, Src);
++            _ -> {MSt2, Src}
++        end,
++    {MSt3, MatchStateRegPtr} = verify_is_match_state_and_get_ptr(MMod, MSt2a, SrcTerm),
+     {MSt4, BSBinaryReg} = MMod:get_array_element(MSt3, MatchStateRegPtr, 1),
+     {MSt5, BSOffsetReg} = MMod:get_array_element(MSt4, MatchStateRegPtr, 2),
+     MSt6 = MMod:free_native_registers(MSt5, [MatchStateRegPtr]),
+@@ -2204,10 +2210,10 @@ first_pass(<<?OP_SWAP, Rest0/binary>>, MMod, MSt0, State) ->
      {MSt1, ArgA, Rest1} = decode_dest(Rest0, MMod, MSt0),
      {MSt2, ArgB, Rest2} = decode_dest(Rest1, MMod, MSt1),
      ?TRACE("OP_SWAP ~p, ~p\n", [ArgA, ArgB]),
@@ -13,6 +28,46 @@
      ?ASSERT_ALL_NATIVE_FREE(MSt6),
      first_pass(Rest2, MMod, MSt6, State);
  % 170
+@@ -2406,7 +2412,7 @@ first_pass(
+         end,
+     {MSt13, MemoryEnsureFreeReg} = MMod:call_primitive(
+         MSt12, ?PRIM_MEMORY_ENSURE_FREE_WITH_ROOTS, [
+-            ctx, jit_state, {free, AllocSize}, Live, ?MEMORY_CAN_SHRINK
++            ctx, jit_state, {free, AllocSize}, min(Live, ?MAX_REG), ?MEMORY_CAN_SHRINK
+         ]
+     ),
+     MSt14 = handle_error_if({'(bool)', {free, MemoryEnsureFreeReg}, '==', false}, MMod, MSt13),
+@@ -4569,9 +4575,11 @@ bif_faillabel_test(0, MMod, MSt0, {free, ResultReg}, {free, Dest}) ->
+     MSt2 = MMod:move_to_vm_register(MSt1, ResultReg, Dest),
+     MMod:free_native_registers(MSt2, [ResultReg, Dest]).
+ 
++%% The roots are the first of ctx->x, which has ?MAX_REG registers and {x_reg, extra} after them. The
++%% garbage collector goes through the extended registers by itself.
+ memory_ensure_free_with_extra_root({x_reg, N} = ExtraRoot, Live, Size, MMod, MSt0) when N < Live ->
+     {MSt1, MemoryEnsureFreeReg} = MMod:call_primitive(MSt0, ?PRIM_MEMORY_ENSURE_FREE_WITH_ROOTS, [
+-        ctx, jit_state, Size, Live, ?MEMORY_CAN_SHRINK
++        ctx, jit_state, Size, min(Live, ?MAX_REG), ?MEMORY_CAN_SHRINK
+     ]),
+     MSt2 = handle_error_if({'(bool)', {free, MemoryEnsureFreeReg}, '==', false}, MMod, MSt1),
+     {MSt2, ExtraRoot};
+@@ -4586,7 +4594,7 @@ memory_ensure_free_with_extra_root(ExtraRoot, Live, Size, MMod, MSt0) when is_at
+     MSt1 = MMod:move_to_vm_register(MSt0, ExtraRoot, ExtraRootXReg),
+     MSt2 = MMod:free_native_registers(MSt1, [ExtraRoot]),
+     {MSt3, MemoryEnsureFreeReg} = MMod:call_primitive(MSt2, ?PRIM_MEMORY_ENSURE_FREE_WITH_ROOTS, [
+-        ctx, jit_state, Size, Live + 1, ?MEMORY_CAN_SHRINK
++        ctx, jit_state, Size, min(Live, ?MAX_REG) + 1, ?MEMORY_CAN_SHRINK
+     ]),
+     MSt4 = handle_error_if({'(bool)', {free, MemoryEnsureFreeReg}, '==', false}, MMod, MSt3),
+     MMod:move_to_native_register(MSt4, ExtraRootXReg);
+@@ -4600,7 +4608,7 @@ memory_ensure_free_with_extra_root(ExtraRoot, Live, Size, MMod, MSt0) when is_tu
+         end,
+     MSt1 = MMod:move_to_vm_register(MSt0, ExtraRoot, ExtraRootXReg),
+     {MSt2, MemoryEnsureFreeReg} = MMod:call_primitive(MSt1, ?PRIM_MEMORY_ENSURE_FREE_WITH_ROOTS, [
+-        ctx, jit_state, Size, Live + 1, ?MEMORY_CAN_SHRINK
++        ctx, jit_state, Size, min(Live, ?MAX_REG) + 1, ?MEMORY_CAN_SHRINK
+     ]),
+     MSt3 = handle_error_if({'(bool)', {free, MemoryEnsureFreeReg}, '==', false}, MMod, MSt2),
+     MSt4 = MMod:move_to_vm_register(MSt3, ExtraRootXReg, ExtraRoot),
 --- a/src/libAtomVM/jit.c
 +++ b/src/libAtomVM/jit.c
 @@ -230,15 +230,15 @@ _Static_assert(sizeof(avm_float_t) == 0x8, "sizeof(avm_float_t) is 0x8 for doubl

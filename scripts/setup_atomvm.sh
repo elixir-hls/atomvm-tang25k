@@ -16,6 +16,7 @@ fi
 git -C "$DIR" cat-file -e "$SHA^{commit}" 2>/dev/null || git -C "$DIR" fetch --quiet "$URL" "$SHA"
 git -C "$DIR" checkout --quiet --force "$SHA"   # drops local edits; patches/ are re-applied below
 for p in "$ROOT"/patches/atomvm/*.patch; do
-    git -C "$DIR" apply --check "$p" 2>/dev/null && git -C "$DIR" apply "$p" && echo "applied $(basename "$p")"
+    git -C "$DIR" apply "$p"      # one that does not apply stops the setup
+    echo "applied $(basename "$p")"
 done
 echo "AtomVM at $(git -C "$DIR" rev-parse --short HEAD) in $DIR"
