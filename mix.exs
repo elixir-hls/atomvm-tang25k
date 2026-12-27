@@ -2,12 +2,12 @@ defmodule AtomVMTang25K.MixProject do
   use Mix.Project
 
   # The base for the Sipeed Tang Primer 25K: the LiteX SoC and AtomVM on it, as a package for Mix (no Elixir of its
-  # own). An application has it through its target, atomvm_tang25k_hls; `mix ehls.setup` sets a copy of it up once for
+  # own). An application has it through its target, ehls_tang25k_riscv; `mix ehls.setup` sets a copy of it up once for
   # the machine (scripts/setup_litex.sh, setup_atomvm.sh, build_host.sh) outside the application.
   def project do
     [
       app: :atomvm_tang25k,
-      version: "0.1.0",
+      version: "0.1.1",
       elixir: "~> 1.18",
       elixirc_paths: [],
       erlc_paths: [],
