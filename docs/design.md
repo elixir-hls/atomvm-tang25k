@@ -87,6 +87,11 @@ AtomVM has no LiteX port. Options considered:
 - S4 precompiled code (`patches/atomvm/0004`): AtomVM runs riscv32 native code from the packs.
   atomvmlib precompiled is 2.8 MB (0.5 MB BEAM) -> flash layout VM 0x100000 / lib 0x200000 /
   app 0x600000.
+- S4 registers from x16 on (a function with more than 16 values live, or a call with more than 16
+  arguments): `patches/atomvm/0007` fixes two bugs of the JIT with them. They are slots in a list,
+  not fields of the context. `swap` with one first wrote through its value and crashed the board.
+  An instruction that may collect garbage (`+`, `band`, a map update, a binary made) freed the slot
+  its result went into, so that `[]` was read; the slots stay now, and are cleared.
 - Mixing native and emulated code does not work on this port: native code calling an
   emulated module traps to `code_server`, which is not started (-> `undef`, e.g. gpio:start/0
   from a precompiled app); with code_server started by hand the call goes through but the
